@@ -509,7 +509,8 @@ fn read_vector(
             v.push(Box::new(dv));
         }
         else {
-            break;
+            // The next instruction has begun without the vector having been ended
+            return Err(stre(&format!("Missing ] after {}", prefix)));
         }
     }
 
@@ -635,11 +636,17 @@ fn read_data_value(words : &mut Vec<String>) -> Result<Option<DataValue>, Error>
         },
         "some" => {
             words.remove(0); // some
+            if words.len() == 0 {
+                return Err(stre("The final some parameter is incomplete"));
+            }
             Ok(Some(DataValue::Some(Box::new(
                 read_data_value(words)?.ok_or_else(|| stre("The final some parameter is incomplete"))?
             ))))
         },
-        "none" => Ok(Some(DataValue::None)),
+        "none" => {
+            words.remove(0); // none
+            Ok(Some(DataValue::None))
+        },
         "program" => Ok(None),
         _ => Err(stre(&format!("Invalid data: {}", words[0])))
     }
