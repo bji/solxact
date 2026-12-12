@@ -40,7 +40,7 @@ pub struct StringError
     pub msg : String
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 enum Encoding
 {
     RustBincodeVarInt,
@@ -52,7 +52,7 @@ enum Encoding
     C
 }
 
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 enum DataValue
 {
     BoolList(Vec<bool>),
@@ -108,6 +108,13 @@ enum DataValue
     Some(Box<DataValue>),
 
     None
+}
+
+struct DataValueWithEncoding
+{
+    dv : DataValue,
+
+    encoding : Encoding
 }
 
 impl std::error::Error for StringError
@@ -388,7 +395,7 @@ fn is_data_value_terminator(s : &str) -> bool
     match s {
         "program" | "bool" | "u8" | "u16" | "u32" | "u64" | "i8" | "i16" | "i32" | "i64" | "f32" | "f64" |
         "string" | "c_string" | "pubkey" | "sha256" | "pda" | "bump" | "pda_nobump" | "vector" | "struct" |
-        "enum" | "some" | "none" | "]" | "//" => true,
+        "enum" | "some" | "none" | "encoding" | "]" | "//" => true,
         _ => false
     }
 }
@@ -435,6 +442,20 @@ fn read_single_value(words : &mut Vec<String>) -> Result<String, Error>
 fn unescape_string(s : &str) -> String
 {
     s.replace("\\\"", "\"").replace("\\\\", "\\")
+}
+
+// Reads an encoding argument: the word "encoding" (which the caller has already seen), and then the encoding's name
+fn read_encoding(words : &mut Vec<String>) -> Result<Encoding, Error>
+{
+    let encoding = read_single_value(words)?;
+
+    match encoding.as_str() {
+        "rust_bincode_varint" => Ok(Encoding::RustBincodeVarInt),
+        "rust_bincode_fixedint" => Ok(Encoding::RustBincodeFixedInt),
+        "rust_borsh" => Ok(Encoding::RustBorsh),
+        "c" => Ok(Encoding::C),
+        _ => Err(stre(&format!("Invalid encoding: {}", encoding)))
+    }
 }
 
 fn read_string_value(words : &mut Vec<String>) -> Result<String, Error>
@@ -650,31 +671,6 @@ fn read_data_value(words : &mut Vec<String>) -> Result<Option<DataValue>, Error>
         "program" => Ok(None),
         _ => Err(stre(&format!("Invalid data: {}", words[0])))
     }
-}
-
-fn read_data_values(
-    words : &mut Vec<String>,
-    into : &mut Vec<DataValue>
-) -> Result<(), Error>
-{
-    loop {
-        skip_comments(words)?;
-
-        if words.len() == 0 {
-            break;
-        }
-
-        let data_value = read_data_value(words)?;
-
-        if let Some(data_value) = data_value {
-            into.push(data_value);
-        }
-        else {
-            break;
-        }
-    }
-
-    Ok(())
 }
 
 fn vector_normalize(v : &Vec<Box<DataValue>>) -> Vec<Box<DataValue>>
@@ -1082,7 +1078,8 @@ fn write_rust_borsh_value(
             }
             borsh_encode(index as u8, into)?;
             if let Some(params) = params {
-                write_rust_borsh_value(DataValue::Struct(params), into)
+                let dv = DataValue::Struct(params);
+                write_rust_borsh_value(dv, into)
             }
             else {
                 Ok(())
@@ -1382,21 +1379,15 @@ fn do_encode(args : &mut std::env::Args) -> Result<(), Error>
         args.iter().for_each(|a| words.extend(make_words(&a)));
     }
 
-    // If first element is encoding, then set the encoding from it; else use a default
     if words.len() == 0 {
         return Err(stre("No encode parameters"));
     }
 
-    let encoding = {
+    // If first element is encoding, then set the initial encoding from it; else use a default.  The encoding can be
+    // changed at any point within the data of the instructions.
+    let mut encoding = {
         if words[0] == "encoding" {
-            let encoding = read_single_value(&mut words)?;
-            match encoding.as_str() {
-                "rust_bincode_varint" => Encoding::RustBincodeVarInt,
-                "rust_bincode_fixedint" => Encoding::RustBincodeFixedInt,
-                "rust_borsh" => Encoding::RustBorsh,
-                "c" => Encoding::C,
-                _ => return Err(stre(&format!("Invalid encoding: {}", encoding)))
-            }
+            read_encoding(&mut words)?
         }
         else {
             Encoding::RustBincodeVarInt
@@ -1440,14 +1431,35 @@ fn do_encode(args : &mut std::env::Args) -> Result<(), Error>
 
         read_accounts(&mut words, &mut accounts)?;
 
-        let mut data_values = Vec::<DataValue>::new();
+        let mut data_values = Vec::<DataValueWithEncoding>::new();
 
-        read_data_values(&mut words, &mut data_values)?;
+        loop {
+            skip_comments(&mut words)?;
+
+            if words.len() == 0 {
+                break;
+            }
+
+            if words[0] == "encoding" {
+                // This applies to all data that follows, including that of subsequent instructions
+                encoding = read_encoding(&mut words)?;
+                continue;
+            }
+
+            let data_value = read_data_value(&mut words)?;
+
+            if let Some(data_value) = data_value {
+                data_values.push(DataValueWithEncoding { dv : data_value, encoding : encoding.clone() });
+            }
+            else {
+                break;
+            }
+        }
 
         let mut data = Vec::<u8>::new();
 
         for dv in data_values.into_iter() {
-            write_data_value(dv, &encoding, &mut data)?;
+            write_data_value(dv.dv, &dv.encoding, &mut data)?;
         }
 
         transaction.add_instruction(Instruction { program_address : program_id.into(), addresses : accounts, data });
@@ -1513,7 +1525,6 @@ fn fetch_recent_blockhash_using_method(
 fn fetch_recent_blockhash(rpc_url : String) -> Result<String, Error>
 {
     fetch_recent_blockhash_using_method(&rpc_url, "getLatestBlockhash")
-        .or_else(|_| fetch_recent_blockhash_using_method(&rpc_url, "getRecentBlockhash"))
 }
 
 fn jv(
@@ -1521,10 +1532,12 @@ fn jv(
     path : &str
 ) -> Result<serde_json::Value, Error>
 {
+    let orig_v = v.clone();
+
     for s in path.split(".") {
         v = match v {
             serde_json::Value::Object(m) => {
-                m.get(s).ok_or(format!("Invalid response json, missing field {}", s))?.clone()
+                m.get(s).ok_or(format!("Invalid response json, missing field {}: {orig_v}", s))?.clone()
             },
             _ => return Err(stre("Invalid response json, expected object"))
         };
@@ -1708,10 +1721,11 @@ fn do_submit(args : &mut std::env::Args) -> Result<(), Error>
                     ]
                 })
             );
-            loop {
+            for _ in 0..10 {
                 let resp = post_json_honor_backoff(&rpc_url, &json_request).map_err(|e| format!("{}", e))?;
 
                 let json_result = serde_json::from_reader(resp.into_reader()).map_err(|e| format!("{}", e))?;
+
                 match jv(json_result, "result") {
                     Ok(serde_json::Value::Null) => {
                         std::thread::sleep(std::time::Duration::from_secs(1));
@@ -1722,6 +1736,7 @@ fn do_submit(args : &mut std::env::Args) -> Result<(), Error>
                     Err(err) => return Err(err)
                 }
             }
+            return Err(stre(&"Transaction was sent, but was not finalized after 10 seconds".to_string()));
         },
         Ok(v) => Err(stre(&format!("{}", v))),
         Err(_) => Err(stre(&result_json_string))

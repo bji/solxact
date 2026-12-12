@@ -22,8 +22,7 @@ Some example use cases of solxact:
 # format of the transaction was derived by looking at the stake program's
 # "Split" instruction.  Note that comments can be embedded.
 
-$ solxact encode encoding rust_bincode_fixedint                          \
-                 fee_payer ./my_key.json                                 \
+$ solxact encode fee_payer ./my_key.json                                 \
                  // Stake program //                                     \
                  program Stake11111111111111111111111111111111111111     \
                  // Stake account to split lamports from (writable) //   \
@@ -32,6 +31,8 @@ $ solxact encode encoding rust_bincode_fixedint                          \
                  account ./to_stake_account.json w                       \
                  // Stake withdraw authority (signer) //                 \
                  account ./my_key.json s                                 \
+                 // Data encoding for this instr is bincode fixedint //  \
+                 encoding rust_bincode_fixedint                          \
                  // Data: 3 = split-stake, and then lamports //          \
                  enum 3 [ u64 10000000 ]                                 \
   | solxact hash                                                         \
@@ -42,14 +43,15 @@ $ solxact encode encoding rust_bincode_fixedint                          \
 # The following will create a simple lamports transfer transaction and
 # then decode it and pretty-print the json output using 'jq'.
 
-$ solxact encode encoding rust_bincode_fixedint                          \
-                 fee_payer ./my_key.json                                 \
+$ solxact encode fee_payer ./my_key.json                                 \
                  // System program //                                    \
                  program 11111111111111111111111111111111                \
                  // Funds source (writable and signer) //                \
                  account ./my_key.json ws                                \
                  // Funds destination (writable) //                      \
                  account AVheJF4ZzCZjfysZP2FHdFERY3r7dh9AdBRRcJRWKARc w  \
+                 // Data encoding for this instr is bincode fixedint //  \
+                 encoding rust_bincode_fixedint                          \
                  // Data: 2 = transfer, and then lamports //             \
                  enum 2 [ u64 12131001000 ]                              \
   | solxact decode                                                       \
@@ -73,14 +75,15 @@ $ solxact show-unsigned
 # recent blockhash to it, sign it, and then print out the transaction
 # signature.
   
-$ solxact encode encoding rust_bincode_fixedint                          \
-                 fee_payer ./my_key.json                                 \
+$ solxact encode fee_payer ./my_key.json                                 \
                  // System program //                                    \
                  program 11111111111111111111111111111111                \
                  // Funds source (writable and signer) //                \
                  account ./my_key.json ws                                \
                  // Funds destination (writable) //                      \
                  account AVheJF4ZzCZjfysZP2FHdFERY3r7dh9AdBRRcJRWKARc w  \
+                 // Data encoding for this instr is bincode fixedint //  \
+                 encoding rust_bincode_fixedint                          \
                  // Data: 2 = transfer, and then lamports //             \
                  enum 2 [ u64 12131001000 ]                              \
   | solxact hash                                                         \

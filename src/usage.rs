@@ -23,8 +23,7 @@ Some example use cases of solxact:
 # format of the transaction was derived by looking at the stake program's
 # \"Split\" instruction.  Note that comments can be embedded.
 
-$ solxact encode encoding rust_bincode_fixedint                          \\
-                 fee_payer ./my_key.json                                 \\
+$ solxact encode fee_payer ./my_key.json                                 \\
                  // Stake program //                                     \\
                  program Stake11111111111111111111111111111111111111     \\
                  // Stake account to split lamports from (writable) //   \\
@@ -33,6 +32,8 @@ $ solxact encode encoding rust_bincode_fixedint                          \\
                  account ./to_stake_account.json w                       \\
                  // Stake withdraw authority (signer) //                 \\
                  account ./my_key.json s                                 \\
+                 // Data encoding for this instr is bincode fixedint //  \\
+                 encoding rust_bincode_fixedint                          \\
                  // Data: 3 = split-stake, and then lamports //          \\
                  enum 3 [ u64 10000000 ]                                 \\
   | solxact hash                                                         \\
@@ -43,14 +44,15 @@ $ solxact encode encoding rust_bincode_fixedint                          \\
 # The following will create a simple lamports transfer transaction and
 # then decode it and pretty-print the json output using 'jq'.
 
-$ solxact encode encoding rust_bincode_fixedint                          \\
-                 fee_payer ./my_key.json                                 \\
+$ solxact encode fee_payer ./my_key.json                                 \\
                  // System program //                                    \\
                  program 11111111111111111111111111111111                \\
                  // Funds source (writable and signer) //                \\
                  account ./my_key.json ws                                \\
                  // Funds destination (writable) //                      \\
                  account AVheJF4ZzCZjfysZP2FHdFERY3r7dh9AdBRRcJRWKARc w  \\
+                 // Data encoding for this instr is bincode fixedint //  \\
+                 encoding rust_bincode_fixedint                          \\
                  // Data: 2 = transfer, and then lamports //             \\
                  enum 2 [ u64 12131001000 ]                              \\
   | solxact decode                                                       \\
@@ -74,14 +76,15 @@ $ solxact show-unsigned
 # recent blockhash to it, sign it, and then print out the transaction
 # signature.
   
-$ solxact encode encoding rust_bincode_fixedint                          \\
-                 fee_payer ./my_key.json                                 \\
+$ solxact encode fee_payer ./my_key.json                                 \\
                  // System program //                                    \\
                  program 11111111111111111111111111111111                \\
                  // Funds source (writable and signer) //                \\
                  account ./my_key.json ws                                \\
                  // Funds destination (writable) //                      \\
                  account AVheJF4ZzCZjfysZP2FHdFERY3r7dh9AdBRRcJRWKARc w  \\
+                 // Data encoding for this instr is bincode fixedint //  \\
+                 encoding rust_bincode_fixedint                          \\
                  // Data: 2 = transfer, and then lamports //             \\
                  enum 2 [ u64 12131001000 ]                              \\
   | solxact hash                                                         \\
@@ -122,7 +125,7 @@ Attempting to mix these methods by providing both standard input and command
 line arguments will produce an error.
 
 The input to solxact describes a complete Solana transaction.  This includes:
-  - The transaction encoding style
+  - Optionally, the encoding to use for instruction data
   - The transaction fee payer account
   - A sequence of instructions to include in the transaction, which are
     composed of:
@@ -143,24 +146,12 @@ also be redirected into a file in order to save the transaction for future use.
 
 The arguments to solxact are drawn from the following set:
 
-  encoding rust_bincode_varint | rust_bincode_fixedint | rust_borsh | c
+  encoding <ENCODING>
 
-      This argument sets the encoding to use when converting the data from the
-      descriptive form provided to solxact, into binary data within the
-      transaction.  The encoding may be one of:
-
-        rust_bincode_varint: Encoded as a Rust program using bincode format
-          with varint encoding would do
-
-        rust_bincode_fixedint: Encoded as a Rust program using bincode format
-          with fixedint encoding would do
-
-        rust_borsh: Encoded as a Rust program using borsh format would do
-
-        c: Encoded as a C program would do
-
-      encoding is an optional argument; if it is not present, then
-      rust_bincode_varint is assumed.
+      Sets the encoding to use for all instruction data, until it is changed by
+      another encoding argument within the data of an instruction.  This is
+      optional, and must come before fee_payer if it is present.  The possible
+      values of <ENCODING> are described with the data arguments below.
 
   fee_payer <PUBKEY>
 
@@ -195,6 +186,27 @@ The arguments to solxact are drawn from the following set:
   Following the program and account arguments, a sequence of data arguments are
   provided that describe the data to encode into the data section of the
   instruction.  These arguments are drawn from the following list:
+
+  encoding rust_bincode_varint | rust_bincode_fixedint | rust_borsh | c
+
+      This argument sets the encoding to use when converting all subsequent data
+      from the descriptive form provided to solxact, into binary data within the
+      transaction.  This encoding applies to the data of subsequent instructions
+      as well.  It may be changed between any two data arguments, but not within
+      the [ ] of a vector, struct, or enum.  The encoding may be one of:
+
+        rust_bincode_varint: Encoded as a Rust program using bincode format
+          with varint encoding would do
+
+        rust_bincode_fixedint: Encoded as a Rust program using bincode format
+          with fixedint encoding would do
+
+        rust_borsh: Encoded as a Rust program using borsh format would do
+
+        c: Encoded as a C program would do
+
+      The encoding used before any encoding data argument is the one given
+      before fee_payer, or rust_bincode_varint if none was given there.
 
   bool <BOOLs>
   u8 <U8s>

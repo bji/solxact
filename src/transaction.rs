@@ -23,7 +23,7 @@ pub const _MAXIMUM_INSTRUCTIONS_COUNT : u16 = 397;
 #[derive(Clone, PartialEq)]
 pub struct Address(pub [u8; 32]);
 
-#[derive(Clone, PartialEq)]
+#[derive(Clone, PartialEq, Debug)]
 pub struct Pubkey(pub [u8; 32]);
 
 #[derive(Clone)]
